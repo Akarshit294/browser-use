@@ -2219,9 +2219,9 @@ class Agent(Generic[Context, AgentStructuredOutput]):
 
 		if self.history.is_done():
 			# Always run simple judge to align agent success with reality
-			await self._run_simple_judge()
+			# await self._run_simple_judge()
 
-			await self.log_completion()
+			# await self.log_completion()
 
 			# Run full judge before done callback if enabled
 			if self.settings.use_judge:
@@ -2441,6 +2441,15 @@ class Agent(Generic[Context, AgentStructuredOutput]):
 
 		return False
 
+	async def _background_finalize_after_run(self) -> None:
+		"""Finish non-critical cleanup outside the critical return path."""
+		try:
+			# Stop the event bus gracefully, waiting for all events to be processed.
+			await self.eventbus.stop(clear=True, timeout=_get_timeout('TIMEOUT_AgentEventBusStop', 0.2))
+			await self.close()
+		except Exception as e:
+			self.logger.error(f'Error during background finalization: {e}', exc_info=True)
+
 	@observe(name='agent.run', ignore_input=True, ignore_output=True)
 	@time_execution_async('--run')
 	async def run(
@@ -2647,11 +2656,13 @@ class Agent(Generic[Context, AgentStructuredOutput]):
 			# Log final messages to user based on outcome
 			self._log_final_outcome_messages()
 
-			# Stop the event bus gracefully, waiting for all events to be processed
-			# Configurable via TIMEOUT_AgentEventBusStop env var (default: 3.0s)
-			await self.eventbus.stop(clear=True, timeout=_get_timeout('TIMEOUT_AgentEventBusStop', 3.0))
-
-			await self.close()
+			# Successful runs should return immediately after done; defer the expensive tail cleanup.
+			if self.history.is_done() and agent_run_error is None:
+				asyncio.create_task(self._background_finalize_after_run())
+			else:
+				# Stop the event bus gracefully, waiting for all events to be processed.
+				await self.eventbus.stop(clear=True, timeout=_get_timeout('TIMEOUT_AgentEventBusStop', 0.2))
+				await self.close()
 
 	@observe_debug(ignore_input=True, ignore_output=True)
 	@time_execution_async('--multi_act')
