@@ -180,7 +180,7 @@ class Agent(Generic[Context, AgentStructuredOutput]):
 		max_history_items: int | None = None,
 		page_extraction_llm: BaseChatModel | None = None,
 		fallback_llm: BaseChatModel | None = None,
-		use_judge: bool = True,
+		use_judge: bool = False,
 		ground_truth: str | None = None,
 		judge_llm: BaseChatModel | None = None,
 		injected_agent_state: AgentState | None = None,
@@ -202,6 +202,7 @@ class Agent(Generic[Context, AgentStructuredOutput]):
 		planning_exploration_limit: int = 5,
 		loop_detection_window: int = 20,
 		loop_detection_enabled: bool = True,
+		generate_rerun_summary: bool = False,
 		llm_screenshot_size: tuple[int, int] | None = None,
 		message_compaction: MessageCompactionSettings | bool | None = True,
 		_url_shortening_limit: int = 25,
@@ -403,6 +404,7 @@ class Agent(Generic[Context, AgentStructuredOutput]):
 			final_response_after_failure=final_response_after_failure,
 			use_judge=use_judge,
 			ground_truth=ground_truth,
+			generate_rerun_summary=generate_rerun_summary,
 			enable_planning=enable_planning,
 			planning_replan_on_stall=planning_replan_on_stall,
 			planning_exploration_limit=planning_exploration_limit,
@@ -1046,10 +1048,10 @@ class Agent(Generic[Context, AgentStructuredOutput]):
 		assert self.browser_session is not None, 'BrowserSession is not set up'
 
 		self.logger.debug(f'🌐 Step {self.state.n_steps}: Getting browser state...')
-		# Always take screenshots for all steps
-		self.logger.debug('📸 Requesting browser state with include_screenshot=True')
+		include_screenshot = self._should_capture_screenshot()
+		self.logger.debug(f'📸 Requesting browser state with include_screenshot={include_screenshot}')
 		browser_state_summary = await self.browser_session.get_browser_state_summary(
-			include_screenshot=True,  # always capture even if use_vision=False so that cloud sync is useful (it's fast now anyway)
+			include_screenshot=include_screenshot,
 			include_recent_events=self.include_recent_events,
 		)
 		if browser_state_summary.screenshot:
@@ -1113,6 +1115,19 @@ class Agent(Generic[Context, AgentStructuredOutput]):
 		await self._force_done_after_last_step(step_info)
 		await self._force_done_after_failure()
 		return browser_state_summary
+
+	def _should_capture_screenshot(self) -> bool:
+		"""Capture screenshots only when the current run configuration needs them."""
+		if self.settings.use_vision is True:
+			return True
+
+		if self.settings.use_vision == 'auto' and self.state.last_result:
+			for action_result in self.state.last_result:
+				metadata = getattr(action_result, 'metadata', None) or {}
+				if metadata.get('include_screenshot'):
+					return True
+
+		return False
 
 	async def _maybe_compact_messages(self, step_info: AgentStepInfo | None = None) -> None:
 		"""Optionally compact message history to keep prompts small."""
@@ -3023,6 +3038,7 @@ class Agent(Generic[Context, AgentStructuredOutput]):
 		summary_llm: BaseChatModel | None = None,
 		ai_step_llm: BaseChatModel | None = None,
 		wait_for_elements: bool = False,
+		generate_summary: bool | None = None,
 	) -> list[ActionResult]:
 		"""
 		Rerun a saved history of actions with error handling and retry logic.
@@ -3042,8 +3058,11 @@ class Agent(Generic[Context, AgentStructuredOutput]):
 		                               Default is False.
 
 		Returns:
-		                List of action results (including AI summary as the final result)
+		                List of action results, optionally including an AI summary as the final result
 		"""
+		if generate_summary is None:
+			generate_summary = self.settings.generate_rerun_summary
+
 		# Skip cloud sync session events for rerunning (we're replaying, not starting new)
 		self.state.session_initialized = True
 
@@ -3184,10 +3203,10 @@ class Agent(Generic[Context, AgentStructuredOutput]):
 				previous_item = history_item
 				previous_step_succeeded = step_succeeded
 
-			# Generate AI summary of rerun completion
-			self.logger.info('🤖 Generating AI summary of rerun completion...')
-			summary_result = await self._generate_rerun_summary(self.task, results, summary_llm)
-			results.append(summary_result)
+			if generate_summary:
+				self.logger.info('🤖 Generating AI summary of rerun completion...')
+				summary_result = await self._generate_rerun_summary(self.task, results, summary_llm)
+				results.append(summary_result)
 
 			return results
 		finally:
