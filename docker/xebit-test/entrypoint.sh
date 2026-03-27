@@ -11,4 +11,4 @@ x11vnc -display "${DISPLAY}" -forever -shared -rfbport 5900 -nopw >/tmp/x11vnc.l
 /usr/share/novnc/utils/novnc_proxy --vnc localhost:5900 --listen 6080 >/tmp/novnc.log 2>&1 &
 
 cd /workspace
-exec python -m browser_use.xebit_worker
+exec python -m xebit.server
