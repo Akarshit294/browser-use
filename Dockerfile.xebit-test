@@ -1,0 +1,33 @@
+FROM python:3.12-slim
+
+ENV DEBIAN_FRONTEND=noninteractive \
+    PYTHONUNBUFFERED=1 \
+    PIP_DISABLE_PIP_VERSION_CHECK=1 \
+    UV_LINK_MODE=copy \
+    UV_COMPILE_BYTECODE=1 \
+    UV_PYTHON_PREFERENCE=only-system \
+    PATH="/app/.venv/bin:$PATH" \
+    XEBIT_TEST_CHROMIUM_PATH=/usr/bin/chromium
+
+WORKDIR /app
+
+RUN apt-get update -qq && apt-get install -y --no-install-recommends \
+    ca-certificates \
+    chromium \
+    fonts-dejavu-core \
+    fonts-liberation \
+    fonts-noto-color-emoji \
+    && rm -rf /var/lib/apt/lists/*
+
+COPY --from=ghcr.io/astral-sh/uv:latest /uv /uvx /bin/
+
+COPY pyproject.toml uv.lock* README.md /app/
+RUN uv venv && uv sync --locked --no-dev --no-install-project
+
+COPY browser_use /app/browser_use
+COPY tests /app/tests
+
+RUN uv sync --locked --no-dev && python -c "import browser_use; print('browser-use import OK')"
+
+ENTRYPOINT ["python", "tests/scripts/run_xebit_browser_use.py"]
+CMD ["--headless", "--save-logs", "--chromium-path", "/usr/bin/chromium"]
