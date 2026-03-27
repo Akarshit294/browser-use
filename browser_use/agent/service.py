@@ -1515,18 +1515,44 @@ class Agent(Generic[Context, AgentStructuredOutput]):
 
 		task = self.task
 		final_result = self.history.final_result() or ''
+		current_url = ''
+		current_title = ''
+		screenshot_b64 = None
+
+		try:
+			current_url = await self.browser_session.get_current_page_url()
+		except Exception as e:
+			self.logger.warning(f'Simple judge failed to read current URL: {e}')
+
+		try:
+			current_title = await self.browser_session.get_current_page_title()
+		except Exception as e:
+			self.logger.warning(f'Simple judge failed to read current title: {e}')
+
+		try:
+			screenshot = await self.browser_session.take_screenshot(full_page=False)
+			if screenshot:
+				import base64
+
+				screenshot_b64 = base64.b64encode(screenshot).decode('utf-8')
+		except Exception as e:
+			self.logger.warning(f'Simple judge failed to capture screenshot: {e}')
 
 		messages = construct_simple_judge_messages(
 			task=task,
 			final_result=final_result,
+			current_url=current_url,
+			current_title=current_title,
+			screenshot_b64=screenshot_b64,
 		)
 
 		try:
-			response = await self.llm.ainvoke(messages, output_format=SimpleJudgeResult)
+			response = await self.judge_llm.ainvoke(messages, output_format=SimpleJudgeResult)
 			result: SimpleJudgeResult = response.completion  # type: ignore[assignment]
 			if not result.is_correct:
 				reason = result.reason or 'Task requirements not fully met'
 				self.logger.info(f'⚠️  Simple judge overriding success to failure: {reason}')
+				last_result.is_done = False
 				last_result.success = False
 				note = f'[Simple judge: {reason}]'
 				if last_result.extracted_content:
@@ -2424,6 +2450,9 @@ class Agent(Generic[Context, AgentStructuredOutput]):
 		if self.history.is_done():
 			# Always run simple judge to align agent success with reality
 			await self._run_simple_judge()
+
+			if not self.history.is_done():
+				return False
 
 			await self.log_completion()
 

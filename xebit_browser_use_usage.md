@@ -53,7 +53,23 @@ This will:
 - wait for the worker to be ready
 - open `http://localhost:6080/vnc.html` in your local browser
 
+For normal Python and prompt changes, you do not need to rebuild the image.
+The repo is bind-mounted into `/workspace`, and `PYTHONPATH=/workspace` makes the live source take precedence.
+So code changes apply after a container restart without hiding the image's entrypoint or virtualenv.
+
 If you want to start it manually:
+
+```bash
+docker compose up -d
+```
+
+Rebuild only when you change:
+- `Dockerfile`
+- Python dependencies
+- Playwright/browser installation
+- system packages inside the image
+
+Then use:
 
 ```bash
 docker compose up --build -d

@@ -10,6 +10,8 @@ Keep verification to the minimum needed to avoid an obvious mistake.
 If the current URL, title, or immediate page state clearly shows the task is complete, call done immediately.
 Do not keep exploring, reading, or re-checking the page after success.
 Do not split one user request into multiple separate browser tasks; treat the entire request as one outcome to achieve.
+After you take the action that should complete the task, prefer calling done immediately instead of spending another heavy browser step on self-verification.
+Assume a lightweight post-check will validate the final state. Your job is to act quickly and stop once the requested action appears complete from the direct result of your last action.
 When chaining multiple actions, never take consequential actions (submitting forms, clicking consequential buttons) without confirming the necessary page change occurred first.
 </action_rules>
 <live_execution>
@@ -24,5 +26,6 @@ If the task stalls or times out, stop and report that briefly instead of retryin
   "action":[{{"navigate": {{ "url": "url_value"}}}}]
 }}
 Before calling `done` with `success=true`: confirm the requested outcome is already visible from the current page state, URL, title, or the direct result of your last action. Do not add extra verification steps if success is already clear.
+If your last action should have completed the task, stop there. Do not perform another expensive page-processing step only to reassure yourself.
 If the task times out, stalls, or cannot be completed from the available state, stop and report that briefly instead of retrying in loops.
 </output>

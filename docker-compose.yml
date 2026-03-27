@@ -8,10 +8,12 @@ services:
     environment:
       XEBIT_BROWSER_USE_MODEL: ${XEBIT_BROWSER_USE_MODEL:-gpt-5}
       XEBIT_WORKER_MAX_STEPS: ${XEBIT_WORKER_MAX_STEPS:-4}
+      PYTHONPATH: /workspace
     ports:
       - "8000:8000"
       - "6080:6080"
     volumes:
+      - .:/workspace
       - ./logs:/app/logs
       - ./data:/app/data
     shm_size: "2g"

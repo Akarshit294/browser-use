@@ -22,6 +22,7 @@ PORT = int(os.environ.get("XEBIT_WORKER_PORT", "8000"))
 LOG_DIR = Path(os.environ.get("XEBIT_WORKER_LOG_DIR", "/app/logs"))
 DATA_DIR = Path(os.environ.get("XEBIT_WORKER_DATA_DIR", "/app/data"))
 MODEL = os.environ.get("XEBIT_BROWSER_USE_MODEL", "gpt-5")
+JUDGE_MODEL = os.environ.get("XEBIT_BROWSER_USE_JUDGE_MODEL", "gpt-4.1-mini")
 CDP_URL = os.environ.get("XEBIT_WORKER_CDP_URL", "http://127.0.0.1:9223")
 CHROMIUM_PATH = os.environ.get("XEBIT_WORKER_CHROMIUM_PATH", "/usr/bin/chromium")
 MAX_STEPS = int(os.environ.get("XEBIT_WORKER_MAX_STEPS", "4"))
@@ -85,6 +86,7 @@ class WorkerService:
 				agent = Agent(
 					task=task,
 					llm=ChatOpenAI(model=MODEL),
+					judge_llm=ChatOpenAI(model=JUDGE_MODEL),
 					browser_session=self.browser_session,
 					flash_mode=True,
 					use_judge=False,

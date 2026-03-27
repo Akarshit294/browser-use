@@ -226,14 +226,19 @@ Evaluate this agent execution given the criteria and respond with the exact JSON
 def construct_simple_judge_messages(
 	task: str,
 	final_result: str,
+	current_url: str,
+	current_title: str,
+	screenshot_b64: str | None = None,
 ) -> list[BaseMessage]:
 	"""Construct lightweight judge messages to validate agent success claims.
 
-	Always runs regardless of use_judge setting. Text-only — no screenshots,
-	no trajectory. Just task + final result.
+	Always runs regardless of use_judge setting. Uses only cheap final-state
+	signals: task, final result, current URL/title, and optionally one screenshot.
 	"""
 	task_truncated = _truncate_text(task, 20000)
 	final_result_truncated = _truncate_text(final_result, 20000)
+	current_url_truncated = _truncate_text(current_url, 4000)
+	current_title_truncated = _truncate_text(current_title, 4000)
 
 	current_date = datetime.now(timezone.utc).strftime('%Y-%m-%d')
 
@@ -241,11 +246,11 @@ def construct_simple_judge_messages(
 
 Today's date is {current_date}. The agent ran recently — dates near today are expected and NOT fabricated.
 
-Given the task and the agent's final response, determine if the response genuinely satisfies ALL requirements.
+Given the task, the agent's final response, the current URL/title, and one final screenshot, determine if the task genuinely appears completed.
 
 Check for these common failure patterns:
 1. **Incorrect data**: Wrong number of items, missing filters/criteria, wrong format
-2. **Unverified actions**: Agent claims to have submitted a form, posted a comment, or saved a file but there's no evidence
+2. **Unverified actions**: Agent claims to have submitted a form, clicked into a page, opened a section, or saved a file but the final state does not support that
 3. **Incomplete results**: Some requirements from the task are not addressed in the response
 4. **Fabricated content**: Data that looks plausible but wasn't actually extracted from any page. NOTE: dates and times close to today's date ({current_date}) are NOT fabricated — the agent browses live websites and extracts real-time content.
 5. **Partial completion reported as success**: Response acknowledges failure or blockers (captcha, access denied, etc.) but still claims success
@@ -266,9 +271,29 @@ Be strict: if the response doesn't clearly satisfy every requirement, set is_cor
 {final_result_truncated or 'No response provided'}
 </agent_final_response>
 
+<current_url>
+{current_url_truncated or 'No URL available'}
+</current_url>
+
+<current_title>
+{current_title_truncated or 'No title available'}
+</current_title>
+
+Use the attached screenshot as the final visual state when available.
 Does the agent's response fully satisfy all requirements of the task? Respond with the JSON structure."""
+
+	content_parts: list[ContentPartTextParam | ContentPartImageParam] = [ContentPartTextParam(text=user_prompt)]
+	if screenshot_b64:
+		content_parts.append(
+			ContentPartImageParam(
+				image_url=ImageURL(
+					url=f'data:image/png;base64,{screenshot_b64}',
+					media_type='image/png',
+				)
+			)
+		)
 
 	return [
 		SystemMessage(content=system_prompt),
-		UserMessage(content=user_prompt),
+		UserMessage(content=content_parts),
 	]
