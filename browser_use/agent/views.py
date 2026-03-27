@@ -398,6 +398,8 @@ class AgentOutput(BaseModel):
 	evaluation_previous_goal: str | None = None
 	memory: str | None = None
 	next_goal: str | None = None
+	should_be_done: bool = False
+	completion_text: str | None = None
 	current_plan_item: int | None = None
 	plan_update: list[str] | None = None
 	action: list[ActionModel] = Field(
@@ -408,7 +410,7 @@ class AgentOutput(BaseModel):
 	@classmethod
 	def model_json_schema(cls, **kwargs):
 		schema = super().model_json_schema(**kwargs)
-		schema['required'] = ['evaluation_previous_goal', 'memory', 'next_goal', 'action']
+		schema['required'] = ['evaluation_previous_goal', 'memory', 'next_goal', 'should_be_done', 'action']
 		return schema
 
 	@property
@@ -445,7 +447,7 @@ class AgentOutput(BaseModel):
 			def model_json_schema(cls, **kwargs):
 				schema = super().model_json_schema(**kwargs)
 				del schema['properties']['thinking']
-				schema['required'] = ['evaluation_previous_goal', 'memory', 'next_goal', 'action']
+				schema['required'] = ['evaluation_previous_goal', 'memory', 'next_goal', 'should_be_done', 'action']
 				return schema
 
 		model = create_model(
@@ -475,7 +477,7 @@ class AgentOutput(BaseModel):
 				schema['properties'].pop('current_plan_item', None)
 				schema['properties'].pop('plan_update', None)
 				# Update required fields to only include remaining properties
-				schema['required'] = ['memory', 'action']
+				schema['required'] = ['memory', 'should_be_done', 'action']
 				return schema
 
 		model = create_model(

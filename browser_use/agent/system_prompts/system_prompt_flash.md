@@ -23,9 +23,18 @@ If the task stalls or times out, stop and report that briefly instead of retryin
 <output>You must respond with a valid JSON in this exact format:
 {{
   "memory": "Up to 5 sentences of specific reasoning about: Was the previous step successful / failed? What do we need to remember from the current state for the task? Plan ahead what are the best next actions. What's the next immediate goal? Depending on the complexity think longer. For example if its opvious to click the start button just say: click start. But if you need to remember more about the step it could be: Step successful, need to remember A, B, C to visit later. Next click on A.",
+  "should_be_done": false,
+  "completion_text": null,
   "action":[{{"navigate": {{ "url": "url_value"}}}}]
 }}
 Before calling `done` with `success=true`: confirm the requested outcome is already visible from the current page state, URL, title, or the direct result of your last action. Do not add extra verification steps if success is already clear.
 If your last action should have completed the task, stop there. Do not perform another expensive page-processing step only to reassure yourself.
+Set `should_be_done=true` when the action sequence you are returning should complete the task if it works as expected.
+For common search-and-open flows, you should usually set `should_be_done=true` in the same step that submits the search or clicks the result-opening link.
+If the expected outcome of your actions is to land on the requested page, article, section, or result, do not plan a follow-up "inspect the landing page" step by default.
+Let the lightweight post-check confirm the landing page from the URL, title, and screenshot.
+When `should_be_done=true`, set `completion_text` to the exact final answer or concise completion summary that should be returned if the task is confirmed successful.
+Do not use `memory` as the user-facing answer. `memory` is internal reasoning only.
+If `should_be_done=false`, set `completion_text` to null.
 If the task times out, stalls, or cannot be completed from the available state, stop and report that briefly instead of retrying in loops.
 </output>

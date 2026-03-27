@@ -6,7 +6,7 @@ services:
     env_file:
       - .env
     environment:
-      XEBIT_BROWSER_USE_MODEL: ${XEBIT_BROWSER_USE_MODEL:-gpt-5}
+      XEBIT_BROWSER_USE_MODEL: ${XEBIT_BROWSER_USE_MODEL:-gpt-4.1-mini}
       XEBIT_WORKER_MAX_STEPS: ${XEBIT_WORKER_MAX_STEPS:-4}
       PYTHONPATH: /workspace
     ports:

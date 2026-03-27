@@ -1168,6 +1168,12 @@ class Agent(Generic[Context, AgentStructuredOutput]):
 			)
 
 		self.state.last_model_output = model_output
+		self.logger.debug(
+			'LLM output summary: should_be_done=%s actions=%s completion_text=%s',
+			getattr(model_output, 'should_be_done', None),
+			len(model_output.action) if getattr(model_output, 'action', None) else 0,
+			repr(getattr(model_output, 'completion_text', None)),
+		)
 
 		# Check again for paused/stopped state after getting model output
 		await self._check_stop_or_pause()
@@ -1185,6 +1191,62 @@ class Agent(Generic[Context, AgentStructuredOutput]):
 
 		result = await self.multi_act(self.state.last_model_output.action)
 		self.state.last_result = result
+		await self._maybe_finish_from_should_be_done()
+
+	async def _build_should_be_done_result_text(self) -> str:
+		"""Build a provisional final response for should_be_done fast-exit flow."""
+		if self.state.last_model_output and self.state.last_model_output.completion_text:
+			completion_text = self.state.last_model_output.completion_text.strip()
+			if completion_text:
+				return completion_text
+
+		current_title = ''
+		current_url = ''
+		try:
+			current_title = await self.browser_session.get_current_page_title()
+		except Exception:
+			pass
+		try:
+			current_url = await self.browser_session.get_current_page_url()
+		except Exception:
+			pass
+
+		if current_title and current_title != 'Unknown page title':
+			return current_title
+		if current_url and current_url != 'about:blank':
+			return current_url
+		return 'Task completed.'
+
+	async def _maybe_finish_from_should_be_done(self) -> None:
+		"""Allow the model to finish immediately after actions without another DOM-heavy step."""
+		if self.state.last_model_output is None or not self.state.last_model_output.should_be_done:
+			return
+
+		if not self.state.last_result:
+			return
+
+		if any(result.error for result in self.state.last_result):
+			return
+
+		if self.state.last_result[-1].is_done:
+			return
+
+		provisional_text = await self._build_should_be_done_result_text()
+		self.logger.debug(
+			'⚡ should_be_done=true, running lightweight post-action judge before next step with provisional_text=%r',
+			provisional_text,
+		)
+		self.state.last_result = [
+			*self.state.last_result,
+			ActionResult(
+				is_done=True,
+				success=True,
+				extracted_content=provisional_text,
+				long_term_memory='Model indicated the just-executed actions should complete the task.',
+				metadata={'simple_judge_ran': True, 'should_be_done': True},
+			),
+		]
+		await self._run_simple_judge()
 
 	async def _post_process(self) -> None:
 		"""Handle post-action processing like download tracking and result logging"""
@@ -1509,12 +1571,15 @@ class Agent(Generic[Context, AgentStructuredOutput]):
 		Runs regardless of use_judge setting. Only checks tasks where the agent
 		claimed success — if the agent already reports failure, there's nothing to correct.
 		"""
-		last_result = self.history.history[-1].result[-1]
+		if not self.state.last_result:
+			return
+
+		last_result = self.state.last_result[-1]
 		if not last_result.is_done or not last_result.success:
 			return
 
 		task = self.task
-		final_result = self.history.final_result() or ''
+		final_result = last_result.extracted_content or ''
 		current_url = ''
 		current_title = ''
 		screenshot_b64 = None
@@ -1538,6 +1603,14 @@ class Agent(Generic[Context, AgentStructuredOutput]):
 		except Exception as e:
 			self.logger.warning(f'Simple judge failed to capture screenshot: {e}')
 
+		self.logger.debug(
+			'Simple judge inputs: url=%r title=%r screenshot_attached=%s screenshot_bytes=%s',
+			current_url,
+			current_title,
+			bool(screenshot_b64),
+			len(screenshot) if 'screenshot' in locals() and screenshot else 0,
+		)
+
 		messages = construct_simple_judge_messages(
 			task=task,
 			final_result=final_result,
@@ -1559,6 +1632,8 @@ class Agent(Generic[Context, AgentStructuredOutput]):
 					last_result.extracted_content += f'\n\n{note}'
 				else:
 					last_result.extracted_content = note
+			else:
+				self.logger.debug('Simple judge accepted current result')
 		except Exception as e:
 			self.logger.warning(f'Simple judge failed with error: {e}')
 			# Don't override on error — keep the agent's self-report
@@ -2449,7 +2524,10 @@ class Agent(Generic[Context, AgentStructuredOutput]):
 
 		if self.history.is_done():
 			# Always run simple judge to align agent success with reality
-			await self._run_simple_judge()
+			last_result = self.history.history[-1].result[-1]
+			last_metadata = getattr(last_result, 'metadata', None) or {}
+			if not last_metadata.get('simple_judge_ran'):
+				await self._run_simple_judge()
 
 			if not self.history.is_done():
 				return False
